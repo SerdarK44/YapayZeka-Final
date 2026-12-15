@@ -80,9 +80,12 @@ print("\n[Newton] 1 adimda x =", xn, " f =", f(xn), " ||grad|| =", np.linalg.nor
       "-> eyer noktasina gider (H belirsiz oldugu icin minimum DEGIL)")
 
 # ---------------------------------------------------------- 4) Genetik Algoritma (gercek kodlu)
-def ga(lb, ub, pop=60, gens=500, pc=0.9, pm=0.1, elite=2, stall=50, tol=1e-8, seed=SEED):
+def ga(lb=None, ub=None, pop=60, gens=500, pc=0.9, pm=0.1, elite=2, stall=50, tol=1e-8, seed=SEED):
+    """lb/ub verilirse kutu kisitli; None ise kisitsiz (baslangic populasyonu [-10,10], kirpma yok)."""
     R = np.random.default_rng(seed)
-    P = R.uniform(lb, ub, size=(pop, 2))
+    bounded = lb is not None
+    lo, hi = (lb, ub) if bounded else (-10., 10.)
+    P = R.uniform(lo, hi, size=(pop, 2))
     P[0] = x0                                       # baslangic noktasi populasyonda
     best_hist = []
     for gen in range(1, gens + 1):
@@ -91,30 +94,69 @@ def ga(lb, ub, pop=60, gens=500, pc=0.9, pm=0.1, elite=2, stall=50, tol=1e-8, se
         best_hist.append(fit[0])
         if gen > stall and abs(best_hist[-stall] - best_hist[-1]) < tol:
             return P[0], fit[0], gen, (f"Durma kriteri: son {stall} nesilde en iyi uygunluk degisimi "
-                                       f"< {tol} (durgunluk / stall)")
+                                       f"< {tol} (durgunluk / stall)"), best_hist
         newP = [P[i].copy() for i in range(elite)]
         while len(newP) < pop:
-            # turnuva secimi
-            a = min(R.integers(0, pop, 3)); b = min(R.integers(0, pop, 3))
+            a = min(R.integers(0, pop, 3)); b = min(R.integers(0, pop, 3))     # turnuva secimi
             p1, p2 = P[a], P[b]
             if R.random() < pc:                     # aritmetik caprazlama
                 w = R.random(); c = w * p1 + (1 - w) * p2
             else:
                 c = p1.copy()
-            if R.random() < pm:                     # gauss mutasyonu (azalan)
-                c = c + R.normal(0, 0.1 * (ub - lb) * (1 - gen / gens), 2)
-            newP.append(np.clip(c, lb, ub))
+            if R.random() < pm:                     # gauss mutasyonu
+                sd = 0.1 * (hi - lo) * (1 - gen / gens) if bounded else 2.0
+                c = c + R.normal(0, sd, 2)
+            newP.append(np.clip(c, lb, ub) if bounded else c)
         P = np.array(newP)
     fit = np.array([f(p) for p in P]); i = fit.argmin()
-    return P[i], fit[i], gens, "Durma kriteri: maksimum nesil sayisi"
+    return P[i], fit[i], gens, ("Durma kriteri: maksimum nesil sayisi (uygunluk hala azaliyor)"), best_hist
 
 
-for lb, ub in [(-10., 10.), (-1000., 1000.)]:
-    xg, fg, gen, why = ga(lb, ub)
-    key = f"GA[{lb:g},{ub:g}]"
+hists = {}
+for key, lb, ub in [("GA[-10,10]", -10., 10.), ("GA[-1000,1000]", -1000., 1000.), ("GA[kisitsiz]", None, None)]:
+    xg, fg, gen, why, hist = ga(lb, ub)
     out[key] = {"x": xg.tolist(), "f": float(fg), "nesil": gen, "neden": why}
+    hists[key] = hist
     print(f"\n[{key}] x = {xg}  f = {fg:.4f}  nesil = {gen}")
     print("       ", why)
+
+# ---------------------------------------------------------- grafikler
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+# (a) Z yuzeyi: dolu kontur + ozvektor yonleri + gradyan inisi yolu
+g1, g2 = np.meshgrid(np.linspace(-12, 12, 400), np.linspace(-12, 12, 400))
+Zg = f((g1, g2))
+fig, ax = plt.subplots(figsize=(6.4, 5.6))
+cf = ax.contourf(g1, g2, Zg, levels=30, cmap="RdYlBu_r")
+ax.contour(g1, g2, Zg, levels=[f(xs)], colors="k", linewidths=0.8, linestyles=":")
+fig.colorbar(cf, ax=ax, label="Z(x1, x2)")
+for lam, v, col, lab in [(eig[0], vec[:, 0], "navy", "λ=-1 yonu (Z azalir)"),
+                         (eig[1], vec[:, 1], "darkred", "λ=5 yonu (Z artar)")]:
+    ax.plot(*np.c_[xs - 14 * v, xs + 14 * v], color=col, lw=1.2, ls="--", label=lab)
+path = [x0.copy()]; xx = x0.copy()
+while np.all(np.abs(xx) < 12):
+    xx = xx - 0.05 * grad(xx); path.append(xx.copy())
+path = np.array(path)
+ax.plot(path[:, 0], path[:, 1], "-o", ms=2.5, color="black", lw=1, label="gradyan inisi yolu")
+ax.add_patch(plt.Rectangle((-10, -10), 20, 20, fill=False, ec="dimgray", lw=1.2, ls="-."))
+ax.plot(*xs, "kX", ms=10, label="eyer noktasi (-2, 0)")
+ax.plot(*x0, "o", color="lime", mec="k", ms=8, label="x0 (rand, rand)")
+ax.plot(10, 10, "*", color="gold", mec="k", ms=15, label="kutu optimumu (10,10)")
+ax.set_xlim(-12, 12); ax.set_ylim(-12, 12); ax.set_xlabel("x1"); ax.set_ylabel("x2")
+ax.set_title("Z yuzeyi, eyer noktasi ve arama yollari")
+ax.legend(fontsize=7, loc="lower right", framealpha=0.9)
+plt.tight_layout(); plt.savefig(os.path.join(OUT, "soru3_yuzey.png"), dpi=150); plt.close()
+
+# (b) GA en iyi uygunluk - nesil
+fig, ax = plt.subplots(figsize=(7.5, 3.6))
+for (key, h), col in zip(hists.items(), ["tab:green", "tab:orange", "tab:purple"]):
+    ax.plot(range(1, len(h) + 1), h, color=col, lw=1.6, label=f"{key}  ({len(h)} nesil)")
+ax.set_yscale("symlog"); ax.set_xlabel("nesil"); ax.set_ylabel("en iyi Z (symlog)")
+ax.set_title("Genetik algoritma: en iyi uygunluk degerinin nesillere gore degisimi")
+ax.grid(alpha=0.3); ax.legend(fontsize=8)
+plt.tight_layout(); plt.savefig(os.path.join(OUT, "soru3_ga.png"), dpi=150); plt.close()
 
 json.dump(out, open(os.path.join(OUT, "soru3_sonuc.json"), "w", encoding="utf-8"),
           indent=2, ensure_ascii=False)

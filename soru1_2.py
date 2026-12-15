@@ -91,10 +91,29 @@ for name, m in models.items():
     })
     cms[name] = {"cm": cm.tolist(),
                  "FP_sinif": dict(zip(classes, FP.astype(int).tolist())),
-                 "FN_sinif": dict(zip(classes, FN.astype(int).tolist()))}
+                 "FN_sinif": dict(zip(classes, FN.astype(int).tolist())),
+                 "Recall_sinif": dict(zip(classes, (np.diag(cm) / cm.sum(axis=1)).round(4).tolist()))}
     fitted[name] = m
     print(f"{name:14s} ACC={rows[-1]['ACC']:.4f}  F1m={rows[-1]['F-Score (macro)']:.4f}  "
           f"G={rows[-1]['G-Mean']:.4f}  FP={FP.sum()}  FN={FN.sum()}")
+
+# karisiklik matrisleri: renk = satir yuzdesi (sinif recall'u), yazi = gozlem sayisi
+short = [c.replace("Stage ", "S-").replace("High Risk", "H.Risk") for c in classes]
+fig, axs = plt.subplots(1, 3, figsize=(15, 4.6))
+for ax, (name, v) in zip(axs, cms.items()):
+    cm = np.array(v["cm"]); pct = cm / cm.sum(axis=1, keepdims=True) * 100
+    im = ax.imshow(pct, cmap="YlGnBu", vmin=0, vmax=100)
+    for i in range(len(classes)):
+        for j in range(len(classes)):
+            if cm[i, j]:
+                ax.text(j, i, f"{cm[i, j]}\n%{pct[i, j]:.1f}", ha="center", va="center", fontsize=7,
+                        color="white" if pct[i, j] > 60 else "black")
+    ax.set_xticks(range(len(classes))); ax.set_xticklabels(short, fontsize=8)
+    ax.set_yticks(range(len(classes))); ax.set_yticklabels(short, fontsize=8)
+    ax.set_xlabel("Tahmin edilen"); ax.set_title(name)
+axs[0].set_ylabel("Gercek sinif")
+fig.colorbar(im, ax=axs, fraction=0.015, label="satir yuzdesi (%)")
+plt.savefig(os.path.join(OUT, "soru1_karisiklik.png"), dpi=150, bbox_inches="tight"); plt.close()
 
 res = pd.DataFrame(rows).set_index("Model")
 res.to_csv(os.path.join(OUT, "soru1_performans.csv"), float_format="%.4f")
